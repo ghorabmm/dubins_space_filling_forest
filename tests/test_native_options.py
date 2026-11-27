@@ -49,6 +49,22 @@ class NativeOptionsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(tour.is_file())
 
+    def test_native_root_reversal_and_sampled_endpoints(self):
+        binary = self.folder / "geometry-test"
+        command = [
+            "g++", "-std=c++17", "-O0", "-I.", "-Ilib/rapid-2.01",
+            "-Ilib/gdip/gdip/include", "-Ilib/RapidQuadrocopterTrajectories/C++",
+            "tests/test_native_geometry.cpp", "obj/release/point-types.o",
+            "obj/release/vector-types.o", "obj/release/common.o",
+            "-Llib/rapid-2.01", "-Llib/gdip/gdip/lib", "-Llib/RapidQuadrocopterTrajectories/lib",
+            "-lgmp", "-lRAPID", "-llz4", "-lyaml-cpp", "-lopendubins_core", "-lquad-trajectories",
+            "-o", str(binary),
+        ]
+        compiled = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_seed_repeatability_fixed_pose_and_forward_geometry(self):
         self.base["problem"].update({"seed": 1, "fix-start-heading": True})
         self.base["cities"][0] = "[0; 0; 0.7]"

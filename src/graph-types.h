@@ -184,7 +184,8 @@ class Node<R, true> : public NodeBase<R> {
       R pos{this->Position};
       if (this->IsRoot()) {
         pos.SetHeading(angleId, angleResolution);
-      } else if (reverse) {
+      }
+      if (reverse) {
         pos = pos.GetInvertedPoint();
       }
 
