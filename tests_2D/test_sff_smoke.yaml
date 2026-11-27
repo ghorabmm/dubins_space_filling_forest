@@ -1,0 +1,47 @@
+# Run from the repository root after: mkdir -p output/sff_smoke
+problem:
+  solver: sff
+  optimize: true
+  dimension: 2DDubins
+  iterations: 5000
+
+robot:
+  path: ./models/robot_small.obj
+  type: obj
+
+TSP-solver:
+  type: LKH
+  path: ./solver/lkh/LKH-3.0.6/LKH
+
+cities:
+  - '[0; 0; 0]'
+  - '[10; 0; 0]'
+  - '[5; 8; 0]'
+
+range:
+  autodetect: false
+  x: '[-5; 15]'
+  y: '[-5; 13]'
+
+distances:
+  collision: 0.2
+  sampling: 1
+  tree: 2
+
+algorithm:
+  m2r-ratio: 1
+  bias: 0
+  misses: 5
+  dubins-radius: 0.1
+  dubins-resolution: 2
+
+save:
+  goals:
+    path: output/sff_smoke/goals.tri
+    type: map
+  params:
+    path: output/sff_smoke/params.csv
+    id: sff_dubins_smoke
+  TSP-paths:
+    path: output/sff_smoke/tour.tri
+    type: map

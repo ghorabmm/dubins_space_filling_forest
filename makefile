@@ -6,16 +6,24 @@ RELDIR := release
 CPLEX_ROOT_DIR := /opt/ibm/ILOG/CPLEX_Studio_Community201/cplex
 
 SOURCES := $(wildcard src/*.cpp)
-#SOURCES := src/main.cpp src/random-generator.cpp
 SOURCES := $(SOURCES:src/%=%)
 OBJECTS := $(patsubst %.c,%.o, $(patsubst %.cpp,%.o,$(SOURCES)))
 
-INCLUDE := -I. -I./lib/rapid-2.01 -I./lib/flann/src/cpp -I./lib/ann/ann/include -I./lib/yaml-cpp/include -I./lib/gdip/gdip/include -I./lib/RapidQuadrocopterTrajectories/C++
-LIBPATH := -L./lib/ -L./lib/ann/ -L./lib/flann/ -L./lib/rapid-2.01 -L./lib/yaml-cpp/build -L./lib/gdip/gdip/lib -L./lib/RapidQuadrocopterTrajectories/lib
-LIBS := -lgmp -lRAPID -llz4 -lyaml-cpp -lopendubins_core -lstdc++fs -lquad-trajectories
+RAPID_DIR := lib/rapid-2.01
+GDIP_DIR := lib/gdip/gdip
+TRAJECTORIES_DIR := lib/RapidQuadrocopterTrajectories
+RAPID_LIB := $(RAPID_DIR)/libRAPID.a
+GDIP_LIB := $(GDIP_DIR)/lib/libopendubins_core.a
+TRAJECTORIES_LIB := $(TRAJECTORIES_DIR)/lib/libquad-trajectories.a
+LOCAL_LIBS := $(RAPID_LIB) $(GDIP_LIB) $(TRAJECTORIES_LIB)
 
-CXXFLAGS := -std=c++17
-CXX := g++-8
+# FLANN and YAML-CPP use the system development packages, not their submodules.
+INCLUDE := -I. -I$(RAPID_DIR) -I$(GDIP_DIR)/include -I$(TRAJECTORIES_DIR)/C++
+LIBPATH := -L$(RAPID_DIR) -L$(GDIP_DIR)/lib -L$(TRAJECTORIES_DIR)/lib
+LIBS := -lgmp -lRAPID -llz4 -lyaml-cpp -lopendubins_core -lquad-trajectories
+
+CXXFLAGS ?= -std=c++17
+CXX ?= g++
 
 DBGEXE := $(DBGDIR)/$(TARGET)
 DBGOBJS := $(addprefix $(OBJDIR)/, $(addprefix $(DBGDIR)/, $(OBJECTS)))
@@ -25,56 +33,52 @@ RELEXE := $(RELDIR)/$(TARGET)
 RELOBJS := $(addprefix $(OBJDIR)/, $(addprefix $(RELDIR)/, $(OBJECTS)))
 RELFLAGS := $(CXXFLAGS) -O3 -fno-math-errno
 
-.PHONY: all clean debug release prep rapid flann yaml install gdip concorde lkh solver trajectories
+.PHONY: all clean debug release prep rapid install gdip concorde lkh solver trajectories
 
 all: release
 
 ############ DEBUG ###############
-debug: prep $(DBGEXE)
+debug: $(DBGEXE)
 
-$(DBGEXE): $(DBGOBJS)
-	$(CXX) $(DBGFLAGS) $(INCLUDE) -o $(DBGEXE) $^ $(LIBPATH) $(LIBS)
+$(DBGEXE): $(DBGOBJS) $(LOCAL_LIBS)
+	$(CXX) $(DBGFLAGS) $(LDFLAGS) -o $@ $(DBGOBJS) $(LIBPATH) $(LIBS)
 
-$(OBJDIR)/$(DBGDIR)/%.o: src/%.cpp src/%.h
-	$(CXX) $(DBGFLAGS) $(INCLUDE) -c $< -o $@
+$(OBJDIR)/$(DBGDIR)/%.o: src/%.cpp | prep $(LOCAL_LIBS)
+	$(CXX) $(CPPFLAGS) $(DBGFLAGS) $(INCLUDE) -MMD -MP -c $< -o $@
 
 ############ RELEASE ###############
-release: prep $(RELEXE)
+release: $(RELEXE)
 
-$(RELEXE): $(RELOBJS)
-	$(CXX) $(RELFLAGS) $(INCLUDE) -o $(RELEXE) $^ $(LIBPATH) $(LIBS)
+$(RELEXE): $(RELOBJS) $(LOCAL_LIBS)
+	$(CXX) $(RELFLAGS) $(LDFLAGS) -o $@ $(RELOBJS) $(LIBPATH) $(LIBS)
 
-$(OBJDIR)/$(RELDIR)/%.o: src/%.cpp src/%.h
-	$(CXX) $(RELFLAGS) $(INCLUDE) -c $< -o $@
+$(OBJDIR)/$(RELDIR)/%.o: src/%.cpp | prep $(LOCAL_LIBS)
+	$(CXX) $(CPPFLAGS) $(RELFLAGS) $(INCLUDE) -MMD -MP -c $< -o $@
 
-############# COMMON ##############	
+############# COMMON ##############
 prep:
-	@echo "Checking directories..."
-	@mkdir -p $(OBJDIR)
-	@mkdir -p $(OBJDIR)/$(DBGDIR)
-	@mkdir -p $(OBJDIR)/$(RELDIR)
-	@mkdir -p $(DBGDIR)
-	@mkdir -p $(RELDIR)
+	@mkdir -p $(OBJDIR)/$(DBGDIR) $(OBJDIR)/$(RELDIR) $(DBGDIR) $(RELDIR)
 
-install: rapid flann yaml gdip trajectories release
+# All dependencies, including installed GDIP headers, precede compilation.
+# This target only installs into the checkout and does not require sudo.
+install: release
 
 solver: concorde lkh
 
-rapid:
-	@echo "Installing RAPID..."
-	@$(MAKE) -C lib/rapid-2.01/
+rapid: $(RAPID_LIB)
 
-flann:
-	@echo "Installing FLANN..."
-	@cd ./lib/flann; mkdir build; cd build; cmake .. -DCMAKE_INSTALL_PREFIX=../install; make -j4; make install
+$(RAPID_LIB): $(wildcard $(RAPID_DIR)/*.C $(RAPID_DIR)/*.H)
+	@test -f $(RAPID_DIR)/RAPID.C || { echo "Place the RAPID 2.01 sources in $(RAPID_DIR); see README.md."; exit 1; }
+	cd $(RAPID_DIR) && $(CXX) -std=c++98 -O2 -c RAPID.C build.C collide.C overlap.C
+	cd $(RAPID_DIR) && $(AR) rcs libRAPID.a RAPID.o build.o collide.o overlap.o
 
-yaml:
-	@echo "Installing YAML-cpp..."
-	@cd ./lib/yaml-cpp; mkdir build; cd build; cmake ..; make
+gdip: $(GDIP_LIB)
 
-gdip:
-	@echo "Installing GDIP..."
-	@cd ./lib/gdip/gdip; ./install.sh
+$(GDIP_LIB): $(wildcard $(GDIP_DIR)/core/CMakeLists.txt $(GDIP_DIR)/core/src/opendubins/*.cpp $(GDIP_DIR)/core/src/opendubins/*.h)
+	@test -f $(GDIP_DIR)/core/CMakeLists.txt || { echo "Initialize lib/gdip with git submodule update --init --recursive; see README.md."; exit 1; }
+	cmake -S $(GDIP_DIR)/core -B $(GDIP_DIR)/build-core -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(CXX)" -DCMAKE_INSTALL_PREFIX="$(abspath $(GDIP_DIR))"
+	+cmake --build $(GDIP_DIR)/build-core
+	cmake --install $(GDIP_DIR)/build-core
 
 concorde:
 	@echo "Preparing Concorde solver..."
@@ -84,12 +88,17 @@ lkh:
 	@echo "Preparing LKH solver..."
 	@cd ./solver/lkh; ./install.sh
 
-trajectories:
-	@echo "Preparing trajectory generator..."
-	@cd ./lib/RapidQuadrocopterTrajectories; make
+trajectories: $(TRAJECTORIES_LIB)
+
+$(TRAJECTORIES_LIB): $(wildcard $(TRAJECTORIES_DIR)/makefile $(TRAJECTORIES_DIR)/C++/*.cpp $(TRAJECTORIES_DIR)/C++/*.h)
+	@test -f $(TRAJECTORIES_DIR)/makefile || { echo "Initialize lib/RapidQuadrocopterTrajectories with git submodule update --init --recursive; see README.md."; exit 1; }
+	@mkdir -p $(TRAJECTORIES_DIR)/obj/lib $(TRAJECTORIES_DIR)/lib
+	+$(MAKE) -C $(TRAJECTORIES_DIR) CXX="$(CXX)"
 
 clean:
 	@echo "Cleaning..."
 	@rm -rf $(OBJDIR)
 	@rm -rf $(RELDIR)
 	@rm -rf $(DBGDIR)
+
+-include $(DBGOBJS:.o=.d) $(RELOBJS:.o=.d)

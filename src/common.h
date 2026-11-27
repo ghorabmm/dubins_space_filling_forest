@@ -20,6 +20,7 @@
 #include <chrono>
 #include <limits.h>
 #include <flann/flann.hpp>
+#include "flann-dubins.h"
 #include "point-types.h"
 #include "vector-types.h"
 #include "constants.h"
