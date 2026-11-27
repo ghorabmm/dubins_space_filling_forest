@@ -176,7 +176,18 @@ Release and debug builds were checked on Ubuntu 24.04 with GCC 13.3.0, CMake 3.2
 
 The mission runner imports the existing mission and its saved GCC preprocessing.
 It **does not execute the obstacle-aware DTSP planner** or modify its inputs or
-saved results. Run from this checkout:
+saved results.
+
+**Current full-mission result:** no validated tour has been obtained within the
+tested resource/settings limits. The 83-city, 10-heading runs exhausted the 4 GiB
+address-space limit. A four-heading diagnostic pilot completed optimization but
+was rejected because LKH selected an unavailable transition or depot-heading
+state. Generated PNGs from these attempts are explicitly labeled diagnostics;
+they are not successful tours. The smaller native regression missions validate.
+These results are native planner limitations to resolve before comparing tour
+quality or performance with DTSP, rather than input-conversion failures.
+
+Run from this checkout:
 
 ```bash
 make -j2 install
@@ -267,6 +278,25 @@ failure, incomplete tour, or validation failure is recorded with a nonzero runne
 exit status. Failed runs may still have a diagnostic map/path PNG; its title does
 not label it a valid tour. The runner never silently removes targets or relaxes
 constraints to obtain a successful result.
+
+Recorded pilot attempts on this workspace (all retain 82 targets plus depot,
+the 2 m turning radius and the original clearance geometry):
+
+| Output directory below `output/geofence_v3/` | Headings | Iterations | Native time | Result |
+| --- | ---: | ---: | ---: | --- |
+| `pilot_seed1/` | 10 | 100000 | 113.3 s | 4 GiB allocation limit |
+| `pilot_seed1_20000/` | 10 | 20000 | 446.1 s | 4 GiB allocation limit |
+| `pilot_seed1_h4_corrected/` | 4 | 20000 | 291.9 s | Unavailable transition/depot heading; no tour exported |
+
+The four-heading pilot can be reproduced with
+`python3 tools/run_mission.py --headings 4 --iterations 20000`. It is a coarser
+search than the default ten headings, not a matched comparison against the saved
+nine-heading GCC run. An earlier four-heading process was stopped and marked
+`superseded` after a direct-root reversed-heading defect was confirmed; the
+`h4_corrected` attempt uses the corrected build. Native code also checks reversed
+root headings, sampled endpoints and the tiny RAPID collision proxy in regression
+tests. No native path-storage or heading-expansion algorithm was replaced to make
+this mission appear successful.
 
 ### Mission-runner regression checks
 
