@@ -61,7 +61,7 @@ RandomGenerator<R>::RandomGenerator(Problem<R> &problem)
   std::chrono::time_point<std::chrono::high_resolution_clock, std::chrono::nanoseconds> tSeed{std::chrono::high_resolution_clock::now()};
   std::uint_fast64_t uSeed{static_cast<uint_fast64_t>(tSeed.time_since_epoch().count())};
 
-  rndEng = randomEngine(uSeed);
+  rndEng = randomEngine(problem.Seed.value_or(uSeed));
   //INFO(uSeed);
   //rndEng = randomEngine(1644768989840546946); // deterministic behaviour
 

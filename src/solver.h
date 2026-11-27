@@ -14,6 +14,7 @@
 
 #include <deque>
 #include <chrono>
+#include <iomanip>
 #include "problem.h"
 #include "random-generator.h"
 #include "common.h"
@@ -281,6 +282,9 @@ void Solver<R, true>::getAllPaths() {
               } else {
                 node1 = holder1.Node2;
                 std::reverse(plan1.begin(), plan1.end());
+                for (R &point : plan1) {
+                  point = point.GetInvertedPoint();
+                }
                 reversed1 = true;
               }
 
@@ -290,9 +294,15 @@ void Solver<R, true>::getAllPaths() {
               } else {
                 node2 = holder2.Node1;
                 std::reverse(plan2.begin(), plan2.end());
+                for (R &point : plan2) {
+                  point = point.GetInvertedPoint();
+                }
                 reversed2 = true;
               }
 
+              if (plan1.empty() || plan2.empty()) {
+                continue;
+              }
               R last{plan1.back()};   // root of id3
               plan1.pop_back();
               plan2.pop_front();
@@ -302,7 +312,7 @@ void Solver<R, true>::getAllPaths() {
                 plan2.pop_front();
               }
 
-              if (!this->isPathFree(last, plan2.front())) {
+              if (plan2.empty() || !this->isPathFree(last, plan2.front())) {
                 continue; // path is blocked, shortcut not possible TODO: let it sink and think ? maybe ?
               }
 
@@ -310,7 +320,8 @@ void Solver<R, true>::getAllPaths() {
                 finalPlan.push_back(plan1.front());
                 plan1.pop_front();
               }
-              finalPlan.push_back(last);
+              auto connector{last.SampleDubinsPathTo(plan2.front(), this->problem.CollisionDist)};
+              finalPlan.insert(finalPlan.end(), connector.begin(), connector.end());
               while (plan2.size() > 0) {
                 finalPlan.push_back(plan2.front());
                 plan2.pop_front();
@@ -377,16 +388,35 @@ void Solver<R, true>::computeTsp() {
     exit(1);
   }
 
-  if (tempSol.size() == 0) {
-    WARN("TSP not solved");
-    if (SaveTSPPaths <= this->problem.SaveOpt) {
-      this->problem.SaveOpt = this->problem.SaveOpt - SaveTSPPaths;
-    }
-  }
-
   this->gatspSolution = atsp.TransformATSPSolToGATSP(tempSol);
 
+  const int numRoots{this->problem.GetNumRoots()};
+  if (this->gatspSolution.size() != static_cast<size_t>(numRoots)) {
+    ERROR("TSP solver did not return a complete Dubins tour");
+    exit(1);
+  }
+  for (int i{0}; i < numRoots; ++i) {
+    const auto [city, heading] = this->gatspSolution[i];
+    const auto [nextCity, nextHeading] = this->gatspSolution[(i + 1) % numRoots];
+    if ((this->problem.FixStartHeading && city == 0 && heading != 0) ||
+        !this->neighboringMatrix.Exists(city, nextCity, heading, nextHeading)) {
+      ERROR("TSP solver selected an unavailable Dubins transition or depot heading");
+      exit(1);
+    }
+    const auto &path{this->neighboringMatrix(city, nextCity, heading, nextHeading)};
+    if (!std::isfinite(path.Distance) || path.Distance == std::numeric_limits<double>::max() || path.Plan.empty()) {
+      ERROR("TSP solver selected an invalid Dubins path");
+      exit(1);
+    }
+  }
+  if (this->problem.FixStartHeading) {
+    const auto depot = std::find_if(this->gatspSolution.begin(), this->gatspSolution.end(),
+        [](const auto &entry) { return std::get<0>(entry) == 0; });
+    std::rotate(this->gatspSolution.begin(), depot, this->gatspSolution.end());
+  }
+
   // convert also to tsp solution
+  this->tspSolution.clear();
   for (auto &pair : this->gatspSolution) {
     auto [ nodeId, angleId ] = pair;
     this->tspSolution.push_back(nodeId);
@@ -1119,6 +1149,7 @@ template <class R>
 void Solver<R, true>::saveTspPaths(const FileStruct file) {
   INFO("Saving TSP paths");
   std::ofstream fileStream{file.fileName.c_str()};
+  fileStream << std::setprecision(17);
   if (!fileStream.good()) {
     std::stringstream message;
     message << "Cannot create file at: " << file.fileName;

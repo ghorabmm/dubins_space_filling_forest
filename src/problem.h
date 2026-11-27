@@ -13,6 +13,8 @@
 #define __PROBLEM_H__
 
 #include <deque>
+#include <cstdint>
+#include <optional>
 
 #include "common.h"
 #include "environment.h"
@@ -31,6 +33,8 @@ struct Problem {
   R Goal;
   bool HasGoal{false};
   bool ComputeTSP{false};
+  bool FixStartHeading{false};
+  std::optional<std::uint64_t> Seed;
 
   bool AutoRange{false};
   bool FreeSampling{false};

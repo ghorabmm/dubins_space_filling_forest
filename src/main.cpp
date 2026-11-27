@@ -74,6 +74,11 @@ int main(int argc, char *argv[]) {
 template<class R>
 void SolveProblem(YAML::Node &config, Problem<R> &problem) {
   ParseFile(config, problem);
+  if (problem.Seed) {
+    const std::uint64_t seed{*problem.Seed};
+    flann::seed_random(static_cast<unsigned int>(seed ^ (seed >> 32)));
+    INFO("Random seed: " << seed);
+  }
   std::unique_ptr<Solver<R>> solver;
   if (problem.Solver == SFF) {
     solver = std::make_unique<SpaceForest<R>>(problem);
@@ -146,6 +151,23 @@ void ParseFile(YAML::Node &config, Problem<R> &problem) {
       throw std::invalid_argument("invalid iterations node in \"problem\" root node");
     }
     problem.MaxIterations = subNode.as<int>();
+
+    subNode = node["fix-start-heading"];
+    if (subNode.IsDefined()) {
+      problem.FixStartHeading = subNode.as<bool>();
+    }
+    subNode = node["seed"];
+    if (subNode.IsDefined()) {
+      if (!subNode.IsScalar() || subNode.Scalar().empty() ||
+          subNode.Scalar().find_first_not_of("0123456789") != std::string::npos) {
+        throw std::invalid_argument("problem.seed must be an unsigned 64-bit integer");
+      }
+      try {
+        problem.Seed = std::stoull(subNode.Scalar());
+      } catch (const std::exception &) {
+        throw std::invalid_argument("problem.seed must be an unsigned 64-bit integer");
+      }
+    }
 
     // delimiters
     node = config["delimiters"];
@@ -388,6 +410,11 @@ void ParseFile(YAML::Node &config, Problem<R> &problem) {
       problem.Goal = R(node.as<std::string>(), scale);
     } else if (problem.Roots.size() == 1) {
       throw std::invalid_argument("more cities or a goal must be specified");
+    }
+
+    if (problem.FixStartHeading && (problem.Dimension != D2Dubins ||
+        problem.HasGoal || problem.Roots.size() < 2 || !problem.ComputeTSP)) {
+      throw std::invalid_argument("fix-start-heading requires multi-goal 2DDubins planning with a TSP solver");
     }
     
     if (!problem.HasGoal && problem.PriorityBias != 0 && problem.Solver == RRT) {

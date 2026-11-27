@@ -31,6 +31,20 @@ typedef std::vector<std::vector<int>> IntegerMatrix;
 typedef std::deque<int> TSPOrder;
 typedef std::deque<std::tuple<int, int>> GATSPOrder;
 
+inline bool IsTspPermutation(const TSPOrder &order, size_t expectedSize) {
+  if (expectedSize == 0 || order.size() != expectedSize) {
+    return false;
+  }
+  std::vector<bool> seen(expectedSize, false);
+  for (int node : order) {
+    if (node < 0 || static_cast<size_t>(node) >= expectedSize || seen[node]) {
+      return false;
+    }
+    seen[node] = true;
+  }
+  return true;
+}
+
 template <class R> class TSPMatrix {
 public:
   LengthMatrix data;
@@ -192,6 +206,11 @@ template<class R>
 GATSPOrder TSPMatrix<R>::TransformATSPSolToGATSP(TSPOrder &atspSeq) {
   GATSPOrder gatspSolution;
 
+  if (dubinsResolution <= 0 || size % dubinsResolution != 0 ||
+      !IsTspPermutation(atspSeq, size)) {
+    return gatspSolution;
+  }
+
   int seqSize{(int)atspSeq.size()};
   int last{atspSeq[0] / dubinsResolution};
   for (int i{seqSize - 1}; i >= 0; --i) {
@@ -203,6 +222,16 @@ GATSPOrder TSPMatrix<R>::TransformATSPSolToGATSP(TSPOrder &atspSeq) {
     }
   }
 
+  if (gatspSolution.size() != static_cast<size_t>(size / dubinsResolution)) {
+    return {};
+  }
+  std::vector<bool> seen(size / dubinsResolution, false);
+  for (const auto &[city, heading] : gatspSolution) {
+    if (seen[city]) {
+      return {};
+    }
+    seen[city] = true;
+  }
   return gatspSolution;
 }
 
@@ -244,6 +273,9 @@ TSPMatrix<R> TSPMatrix<R>::TransformATSPtoTSP() {
 template<class R>
 TSPOrder TSPMatrix<R>::TransformTSPSolToATSP(TSPOrder &tspSolution) {
   TSPOrder atspSolution;
+  if (!IsTspPermutation(tspSolution, static_cast<size_t>(size) * 3)) {
+    return atspSolution;
+  }
   for (auto &a : tspSolution) {
     if (a < tspSolution.size() / 3) {
       atspSolution.push_back(a);
@@ -291,6 +323,10 @@ TSPOrder TSPMatrix<R>::SolveByConcorde() {
   TSPOrder solution{wrapper.ReadResultCmd(runFile.fileName)};
   bool delete_ret{wrapper.RmSolutionFileCmd(runFile.fileName)};
 
+  if (!run_ret || !IsTspPermutation(solution, tsp->size)) {
+    return {};
+  }
+
   if (isTSP) {
     return solution;
   } else {
@@ -323,7 +359,7 @@ TSPOrder TSPMatrix<R>::SolveByLKH() {
   TSPOrder solution{wrapper.ReadResultCmd(runFile.fileName)};
   bool delete_ret{wrapper.RmSolutionFileCmd(runFile.fileName)};
 
-  return solution;
+  return run_ret && IsTspPermutation(solution, size) ? solution : TSPOrder{};
 }
 
 template<class R>

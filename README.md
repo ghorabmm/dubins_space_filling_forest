@@ -171,3 +171,115 @@ States are quoted, semicolon-separated strings, with angles in radians:
 ## Validated setup
 
 Release and debug builds were checked on Ubuntu 24.04 with GCC 13.3.0, CMake 3.28.3, system FLANN 1.9.2 and YAML-CPP 0.8.0. Validation covers repeated installation, multi-goal Dubins SFF\* with LKH 2.0.10, the supplied single-goal Dubins example, and CLI errors (status 2 without arguments, status 1 for a missing configuration). GDIP emits deprecation warnings for `std::random_shuffle`; these do not prevent these GCC builds. The 3D and polynomial planners are compiled into the executable but were not exercised by these runtime checks.
+
+## Run the `geofence_v3` mission (SFF* only)
+
+The mission runner imports the existing mission and its saved GCC preprocessing.
+It **does not execute the obstacle-aware DTSP planner** or modify its inputs or
+saved results. Run from this checkout:
+
+```bash
+make -j2 install
+python3 tools/run_mission.py --show
+```
+
+The default mission is the neighboring
+`../motion_planning/dtsp_obstacle_vg/mission_data/sim/geofence_v3` directory. An
+explicit location can be selected with `--mission-dir /path/to/geofence_v3`.
+Without `--show`, the plot is saved without opening a GUI. To prepare and inspect
+the generated files without running either solver:
+
+```bash
+python3 tools/run_mission.py --prepare-only
+```
+
+Conversion and independent validation require the existing Julia environment's
+`LibGEOS`, `GeoInterface`, `YAML`, and `Dubins` packages (the existing collision
+helper also imports `Plots`). Python uses `PyYAML`, NumPy and Matplotlib. These
+are the environments already used by the neighboring DTSP project. The runner
+does not install packages or activate/change that project's environment.
+
+### What is imported
+
+- The 99 raw waypoints are checked against the cached inputs. The saved GCC
+  preprocessing removes 7 targets and clusters the remaining 92 into **82
+  required targets**. The depot makes **83 cities**. Additional visibility-graph
+  detour points from old DTSP solutions are not imported as required targets.
+- The depot and initial yaw come from `scenario_meta.yaml`: approximately
+  `[-12.28855; -15.57261; 0]`. The stale `scenario_id: geofence_v0` in that file
+  is recorded as source metadata; the directory name identifies this run.
+- The robot is modeled conservatively through the existing approximately
+  **0.921954 m** obstacle inflation and inward geofence buffer, derived from its
+  1.4 m by 1.2 m footprint. The larger approximately 1.843909 m waypoint exclusion
+  is used to verify the original target filtering, not to inflate path obstacles
+  a second time.
+- The exterior of the concave safe geofence is forbidden. GEOS constrained
+  triangulation creates a native SFF* map and verifies its geometric union;
+  using only rectangular sampling limits would allow leaving the mission.
+- RAPID uses a nondegenerate triangle with 1 micrometre coordinate extent around
+  the robot center against this already buffered map. A zero-area point triangle
+  does not reliably collide in RAPID. The numerical proxy adds a tiny
+  conservative margin; the original robot mesh would double-count clearance.
+
+The generated configuration uses `2DDubins`, SFF*, radius 2 m, 10 headings, scale
+1, 0.05 m sampling for collision checks/output, 3 m expansion, 6 m tree connection,
+0.95 exploration bias, 100,000 iterations and seed 1. Ten headings satisfy SFF*'s
+even-heading requirement; the historical GCC run used nine. This is an SFF* run,
+not a matched performance comparison with those historical results.
+
+Two optional native settings support this workflow:
+
+```yaml
+problem:
+  seed: 1
+  fix-start-heading: true
+```
+
+`seed` accepts an unsigned 64-bit integer and seeds planner/FLANN randomness.
+Without it, the original time-based planner seed remains. `fix-start-heading`
+requires multi-goal `2DDubins` and a TSP solver; it locks the first city's
+arrival/departure to that city's specified yaw and rotates the saved tour to
+start at that depot. Without it, the original free-heading behavior remains.
+
+### Outputs and validity
+
+Each invocation creates a fresh `output/geofence_v3/run_<timestamp>/` directory:
+
+| File | Contents |
+| --- | --- |
+| `mission.yaml`, `map.tri`, `proxy.obj` | Generated native SFF* inputs. |
+| `geometry.yaml` | Target states, full buffered geometry, source/cache hashes and settings. |
+| `sff.log`, `prepare.log`, `validate.log` | Conversion, native solver and independent validation logs. |
+| `goals.tri`, `tour.tri`, `params.csv` | Native SFF* results. |
+| `validation.yaml`, `run-summary.yaml` | Coverage, closure/heading, collision checks, process status and wall time. |
+| `tour.png` | Native SFF* plotter overlay with equal XY scaling and depot/geofence markers. |
+
+The runner uses `tools/plotting.py` on the actual exported SFF* path. It does not
+replace forest detours with direct city-to-city Dubins connections. Reconstruction
+also preserves headings when reversing sampled edges and includes connector/end
+poses, so plotting and validation see the same forward trajectory.
+
+The native process group has a default 600-second timeout; native processes and
+LKH inherit a 4 GiB address-space limit per process. `--timeout`, `--memory-gib`,
+`--iterations`, `--headings` (even, at least 2), and `--seed` override those settings.
+`--output-dir` must be new or empty to prevent mixing results. A timeout, allocation
+failure, incomplete tour, or validation failure is recorded with a nonzero runner
+exit status. Failed runs may still have a diagnostic map/path PNG; its title does
+not label it a valid tour. The runner never silently removes targets or relaxes
+constraints to obtain a successful result.
+
+### Mission-runner regression checks
+
+```bash
+python3 -m unittest discover -s tests -p test_native_options.py -v
+python3 tests_2D/test_mission_runner.py
+julia --startup-file=no tests_2D/test_mission_preparation.jl
+julia --startup-file=no tests/test_mission_validation.jl
+```
+
+The native tests cover fixed depot yaw, seeded repeatability, legacy configuration
+compatibility and invalid TSP output. Geometry tests cover concavity/holes and
+cache mismatches. Validation tests include a curved-path collision that a straight
+chord test misses. Runner tests cover bounded execution, invalid/nonfinite limits,
+and protection against overwriting existing results. Runner invocations serialize
+native execution because the upstream TSP wrapper uses shared temporary filenames.

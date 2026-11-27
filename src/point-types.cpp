@@ -272,6 +272,8 @@ std::deque<Point2DDubins> Point2DDubins::SampleDubinsPathTo(const Point2DDubins 
     retVal.emplace_back(temp);
   }
 
+  retVal.emplace_back(other);
+
   return retVal;
 }
 
@@ -854,6 +856,8 @@ std::deque<Point3DDubins> Point3DDubins::SampleDubinsPathTo(const Point3DDubins 
     opendubins::State3D temp{pathDub.getState(index * pathDist / parts)};
     retVal.emplace_back(temp);
   }
+
+  retVal.emplace_back(other);
 
   return retVal;
 }

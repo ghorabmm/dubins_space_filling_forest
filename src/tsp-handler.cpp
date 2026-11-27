@@ -26,6 +26,11 @@ TSPMatrix<Point2DDubins>::TSPMatrix(Problem<Point2DDubins> &problem,
           for (int j{0}; j < dimension; ++j) {
             for (int k{0}; k < resolution; ++k) {
               for (int l{0}; l < resolution; ++l) {
+                // Candidate zero is the first city's configured heading. Leave
+                // other depot candidates unavailable in the GTSP matrix.
+                if (problem.FixStartHeading && ((i == 0 && k != 0) || (j == 0 && l != 0))) {
+                  continue;
+                }
                 if (neighboringMatrix.Exists(i, j, k, l)) {
                   double dist{neighboringMatrix(i, j, k, l).Distance};
                   if (dist != std::numeric_limits<double>::max()) {
@@ -199,24 +204,34 @@ TSPOrder LKHWrapper::ReadResultCmd(std::string fname_basis) {
   outfilename << tsplib_dir << fname_basis << ".txt";
   std::ifstream fileout(outfilename.str());
   std::string line;
-  int linei = 0;
+  bool inTour{false};
+  bool complete{false};
   if (fileout.is_open()) {
     while (std::getline(fileout, line)) {
-      if (linei >= 6) { // first lines are useless
-        int seq;
-        std::istringstream ss(line);
-        ss >> seq;
+      if (!inTour) {
+        inTour = Trim(line) == "TOUR_SECTION";
+        continue;
+      }
+      std::istringstream ss(line);
+      int seq;
+      while (ss >> seq) {
         if (seq == -1) {
+          complete = true;
           break;
+        }
+        if (seq <= 0) {
+          return {};
         }
         sequence.push_back(seq - 1);
       }
-      linei += 1;
+      if (complete) {
+        break;
+      }
     }
     fileout.close();
   }
 
-  return sequence;
+  return complete ? sequence : TSPOrder{};
 }
 
 //////////////////// Concorde section //////////////////////////////////

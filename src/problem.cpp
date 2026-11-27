@@ -14,6 +14,7 @@
 template<> 
 Problem<Point3D>::Problem(const Problem<Point3DDubins> &problem) {
   this->Repetition = problem.Repetition;
+  this->Seed = problem.Seed;
   this->Dimension = D3;
 
   this->Solver = problem.Solver;

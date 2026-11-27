@@ -16,3 +16,6 @@ img/*
 solver/*
 .VSCodeCounter/*
 temp/*
+
+# Python mission runner caches
+__pycache__/

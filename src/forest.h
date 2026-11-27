@@ -1015,7 +1015,10 @@ void SpaceForest<R, true>::getPaths() {
             startingPoint = actual->DubinsPosition(lUpd, numAngles, false);
             finalPoint = next->DubinsPosition(lUpd, numAngles, false);
             localPath = startingPoint.SampleDubinsPathTo(finalPoint, this->problem.CollisionDist); 
-            plan.insert(plan.end(), localPath.rbegin(), localPath.rend());  // reverse the path
+            for (auto point = localPath.rbegin(); point != localPath.rend(); ++point) {
+              // Traversing a Dubins edge backwards reverses its tangent too.
+              plan.push_back(point->GetInvertedPoint());
+            }
           }
         }
       }
